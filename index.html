@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Payphone Testimony Booth</title>
+  <style>
+    :root {
+      --accent: #dc2626;
+      --accent-glow: rgba(220, 38, 38, 0.22);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: 'Courier New', Courier, monospace;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      position: relative;
+      user-select: none;
+    }
+
+    /* Live mirrored webcam feed */
+    #cam {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      filter: contrast(1.08) saturate(0.92);
+    }
+
+    /* Dynamic mood tint + CRT scanlines + vignette */
+    .mood-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at center, transparent 35%, var(--accent-glow) 100%);
+      transition: background 0.6s ease;
+      z-index: 2;
+    }
+
+    .crt-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 3;
+      background:
+        repeating-linear-gradient(
+          0deg,
+          rgba(0, 0, 0, 0.17) 0px,
+          rgba(0, 0, 0, 0.17) 2px,
+          transparent 2px,
+          transparent 5px
+        ),
+        radial-gradient(circle, transparent 58%, rgba(0, 0, 0, 0.72) 100%);
+    }
+
+    /* Top HUD bar */
+    .hud-top {
+      position: fixed;
+      top: 22px;
+      left: 26px;
+      right: 26px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 1.15rem;
+      font-weight: bold;
+      letter-spacing: 2px;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+      z-index: 5;
+    }
+
+    .live-badge {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(9, 9, 11, 0.65);
+      padding: 8px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 4px;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+      animation: blink 1.2s infinite;
+    }
+
+    .hud-right-meta {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: rgba(9, 9, 11, 0.65);
+      padding: 8px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+    }
+
+    #call-timer {
+      color: var(--accent);
+      display: none;
+    }
+
+    /* Timed Subtitles / Pull-Quotes */
+    #caption-wrap {
+      position: fixed;
+      bottom: 148px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(86%, 900px);
+      text-align: center;
+      z-index: 5;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+
+    #caption-wrap.visible {
+      opacity: 1;
+    }
+
+    #caption-text {
+      display: inline-block;
+      background: rgba(9, 9, 11, 0.84);
+      border-left: 4px solid var(--accent);
+      border-right: 4px solid var(--accent);
+      padding: 14px 22px;
+      border-radius: 6px;
+      font-size: 1.45rem;
+      line-height: 1.4;
+      color: #ffffff;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Bottom HUD Banner */
+    .hud-bottom {
+      position: fixed;
+      bottom: 24px;
+      left: 26px;
+      right: 26px;
+      background: rgba(12, 12, 14, 0.84);
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 24px var(--accent-glow);
+      border-radius: 6px;
+      padding: 16px 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      backdrop-filter: blur(5px);
+      transition: border-color 0.4s ease, box-shadow 0.4s ease;
+      z-index: 5;
+    }
+
+    .status-col { flex: 1; min-width: 0; }
+
+    #status-label {
+      font-size: 0.88rem;
+      color: var(--accent);
+      letter-spacing: 2px;
+      margin-bottom: 4px;
+      font-weight: bold;
+    }
+
+    #status-main {
+      font-size: 1.55rem;
+      font-weight: bold;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Equalizer Visualizer */
+    #visualizer {
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 44px;
+      padding: 0 8px;
+      opacity: 0.25;
+      transition: opacity 0.3s ease;
+    }
+
+    #visualizer.active {
+      opacity: 1;
+    }
+
+    .eq-bar {
+      width: 6px;
+      height: 6px;
+      background: var(--accent);
+      border-radius: 2px;
+      transition: height 0.06s linear, background-color 0.4s ease;
+    }
+
+    .hint-col {
+      font-size: 0.85rem;
+      color: #d4d4d8;
+      text-align: right;
+      line-height: 1.55;
+      white-space: nowrap;
+    }
+
+    .hint-col span {
+      color: #ffffff;
+      font-weight: bold;
+    }
+
+    /* Incoming Call Attract Mode Overlay */
+    #attract-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 7;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 5, 5, 0.48);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+
+    #attract-overlay.active {
+      opacity: 1;
+    }
+
+    .attract-card {
+      background: rgba(12, 12, 14, 0.9);
+      border: 3px solid #ef4444;
+      border-radius: 10px;
+      padding: 32px 44px;
+      text-align: center;
+      box-shadow: 0 0 40px rgba(239, 68, 68, 0.55);
+      animation: pulseBorder 1.2s infinite;
+    }
+
+    .attract-card h2 {
+      font-size: 2.6rem;
+      color: #ef4444;
+      letter-spacing: 4px;
+      margin-bottom: 10px;
+    }
+
+    .attract-card p {
+      font-size: 1.25rem;
+      color: #f4f4f5;
+      letter-spacing: 1px;
+    }
+
+    /* Snapshot Countdown & Flash */
+    #countdown-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.32);
+      pointer-events: none;
+    }
+
+    #countdown-num {
+      font-size: 8.5rem;
+      font-weight: bold;
+      color: #ffffff;
+      text-shadow: 0 0 30px var(--accent), 0 4px 18px rgba(0, 0, 0, 0.9);
+    }
+
+    #countdown-sub {
+      font-size: 1.3rem;
+      letter-spacing: 3px;
+      background: rgba(0, 0, 0, 0.75);
+      padding: 8px 18px;
+      border-radius: 4px;
+      margin-top: 8px;
+    }
+
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 12;
+      transition: opacity 0.45s ease-out;
+    }
+
+    #toast {
+      position: fixed;
+      top: 82px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(9, 9, 11, 0.92);
+      border: 1px solid var(--accent);
+      color: #ffffff;
+      padding: 10px 20px;
+      border-radius: 6px;
+      font-size: 1rem;
+      letter-spacing: 1px;
+      z-index: 11;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    #toast.show { opacity: 1; }
+
+    /* Staff Analytics Modal (Shift + S) */
+    #stats-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 9, 11, 0.9);
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    #stats-modal.open { display: flex; }
+
+    .stats-box {
+      width: min(680px, 95vw);
+      background: #141418;
+      border: 2px solid #52525b;
+      border-radius: 8px;
+      padding: 24px;
+      color: #f4f4f5;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .stats-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      border-bottom: 1px solid #27272a;
+      padding-bottom: 12px;
+    }
+
+    .stats-summary {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .stat-card {
+      background: #1c1c22;
+      border: 1px solid #2e2e36;
+      border-radius: 6px;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .stat-card .num { font-size: 1.8rem; font-weight: bold; color: #f87171; }
+    .stat-card .lbl { font-size: 0.78rem; color: #a1a1aa; margin-top: 4px; }
+
+    .stat-row {
+      display: grid;
+      grid-template-columns: 36px 1fr 120px 44px;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 0;
+      font-size: 0.9rem;
+    }
+
+    .stat-bar-bg {
+      height: 10px;
+      background: #27272a;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .stat-bar-fill {
+      height: 100%;
+      background: #ef4444;
+      border-radius: 4px;
+    }
+
+    .stats-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 20px;
+      padding-top: 14px;
+      border-top: 1px solid #27272a;
+    }
+
+    .btn {
+      background: #27272a;
+      color: #f4f4f5;
+      border: 1px solid #52525b;
+      padding: 8px 14px;
+      border-radius: 4px;
+      font-family: inherit;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    .btn:hover { background: #3f3f46; }
+    .btn.danger { border-color: #dc2626; color: #fca5a5; }
+
+    /* Initial Click-to-Start Screen */
+    #start-screen {
+      position: fixed;
+      inset: 0;
+      background: #09090b;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      cursor: pointer;
+      text-align: center;
+      padding: 24px;
+    }
+
+    #start-screen h1 { font-size: 2.3rem; color: #ef4444; margin-bottom: 12px; letter-spacing: 2px; }
+    #start-screen p { font-size: 1.05rem; color: #d4d4d8; max-width: 560px; line-height: 1.6; }
+
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+    @keyframes pulseBorder {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 28px rgba(239, 68, 68, 0.45); }
+      50% { transform: scale(1.02); box-shadow: 0 0 50px rgba(239, 68, 68, 0.85); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Hidden audio element & snapshot canvas -->
+  <audio id="player" preload="auto"></audio>
+  <canvas id="snap-canvas" width="1280" height="720" style="display:none;"></canvas>
+
+  <!-- Live Webcam & Overlays -->
+  <video id="cam" autoplay playsinline muted></video>
+  <div class="mood-overlay"></div>
+  <div class="crt-overlay"></div>
+
+  <!-- Top Bar -->
+  <div class="hud-top">
+    <div class="live-badge">
+      <span class="dot"></span>
+      <span id="event-header">BOOTH CAM // LIVE</span>
+    </div>
+    <div class="hud-right-meta">
+      <span id="call-timer">00:00</span>
+      <span id="clock">00:00:00</span>
+    </div>
+  </div>
+
+  <!-- Synced Subtitles / Pull-Quotes -->
+  <div id="caption-wrap">
+    <div id="caption-text"></div>
+  </div>
+
+  <!-- Bottom HUD -->
+  <div class="hud-bottom">
+    <div class="status-col">
+      <div id="status-label">READY TO CONNECT</div>
+      <div id="status-main">PICK UP HANDSET &amp; DIAL 1–9</div>
+    </div>
+
+    <div id="visualizer" aria-hidden="true"></div>
+
+    <div class="hint-col">
+      <div><span>[+]</span> MYSTERY LINE &nbsp;|&nbsp; <span>[*]</span> SNAP PHOTO</div>
+      <div><span>[0]</span> HANG UP</div>
+    </div>
+  </div>
+
+  <!-- Attract Mode Overlay -->
+  <div id="attract-overlay">
+    <div class="attract-card">
+      <h2>INCOMING CALL</h2>
+      <p>PICK UP THE PHONE &amp; PRESS 1–9 TO LISTEN</p>
+    </div>
+  </div>
+
+  <!-- Snapshot Countdown & Flash -->
+  <div id="countdown-overlay">
+    <div id="countdown-num">3</div>
+    <div id="countdown-sub">HOLD THE PHONE &amp; SMILE</div>
+  </div>
+  <div id="flash-overlay"></div>
+  <div id="toast"></div>
+
+  <!-- Hidden Staff Stats Modal (Shift + S) -->
+  <div id="stats-modal">
+    <div class="stats-box">
+      <div class="stats-header">
+        <h3>BOOTH ENGAGEMENT STATS</h3>
+        <button class="btn" id="close-stats">CLOSE (ESC)</button>
+      </div>
+      <div class="stats-summary">
+        <div class="stat-card"><div class="num" id="stat-total">0</div><div class="lbl">TOTAL CALLS</div></div>
+        <div class="stat-card"><div class="num" id="stat-mystery">0</div><div class="lbl">MYSTERY DIALS</div></div>
+        <div class="stat-card"><div class="num" id="stat-snaps">0</div><div class="lbl">PHOTOS TAKEN</div></div>
+      </div>
+      <div id="stat-rows"></div>
+      <div class="stats-actions">
+        <button class="btn" id="copy-stats">COPY CSV REPORT</button>
+        <button class="btn danger" id="reset-stats">RESET STATS</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Click-to-Start Screen -->
+  <div id="start-screen">
+    <h1>CLICK ANYWHERE TO ACTIVATE BOOTH</h1>
+    <p>Unlocks audio, connects live camera, and enters fullscreen.<br>Staff shortcut: press <strong>Shift + S</strong> anytime for engagement stats.</p>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. EASY CONFIGURATION — EDIT THESE BEFORE THE EVENT
+    // =========================================================================
+    const CONFIG = {
+      eventName: "CAMPUS PAYPHONE BOOTH",   // Printed on HUD & saved photos
+      idleTimeoutSec: 50,                   // Seconds idle before "INCOMING CALL" appears
+      ringDurationMs: 1400,                 // Ringing duration before audio starts
+      attractRingInHandset: true,           // Gentle periodic ring in handset during Attract Mode
+      defaultAccent: "#dc2626",             // Default payphone crimson
+      statsStorageKey: "payphone_booth_stats_v1"
+    };
+
+    // Edit titles, mood accent colors, and timed captions/pull-quotes for each MP3.
+    // "time" is in seconds (e.g., 0 = start of clip, 18 = at 18 seconds).
+    const TESTIMONIES = {
+      "1": {
+        title: "Overcoming Burnout",
+        file: "Record1.m4a",
+        accent: "#f59e0b", // Warm Amber
+        captions: [
+          { time: 0,  text: "\"There was a semester when I felt like I had nothing left to give.\"" },
+          { time: 18, text: "\"Slowing down didn't mean failing—it was how I found my breath again.\"" },
+          { time: 38, text: "\"If you're exhausted today, you're not alone.\"" }
+        ]
+      },
+      "2": {
+        title: "Finding Purpose",
+        file: "2.mp3",
+        accent: "#38bdf8", // Sky Blue
+        captions: [
+          { time: 0,  text: "\"I used to think everyone else had their whole life figured out.\"" },
+          { time: 20, text: "\"Purpose showed up in the small moments I almost ignored.\"" }
+        ]
+      },
+      "3": {
+        title: "Starting Over",
+        file: "3.mp3",
+        accent: "#10b981", // Emerald
+        captions: [
+          { time: 0,  text: "\"Closing a chapter hurts, even when you know it's the right call.\"" },
+          { time: 22, text: "\"Every fresh start begins with one honest step.\"" }
+        ]
+      },
+      "4": {
+        title: "Quiet Courage",
+        file: "4.mp3",
+        accent: "#a855f7", // Purple
+        captions: [
+          { time: 0,  text: "\"Courage doesn't always look loud.\"" },
+          { time: 20, text: "\"Sometimes it's just showing up again tomorrow.\"" }
+        ]
+      },
+      "5": {
+        title: "Holding On to Hope",
+        file: "5.mp3",
+        accent: "#ef4444", // Crimson
+        captions: [
+          { time: 0,  text: "\"Even on the hardest nights, a small light is enough.\"" }
+        ]
+      },
+      "6": {
+        title: "Unexpected Grace",
+        file: "6.mp3",
+        accent: "#eab308", // Gold
+        captions: [
+          { time: 0,  text: "\"Help arrived from the person I least expected.\"" }
+        ]
+      },
+      "7": {
+        title: "Letting Go of Pressure",
+        file: "7.mp3",
+        accent: "#06b6d4", // Cyan
+        captions: [
+          { time: 0,  text: "\"Your worth isn't measured by a single score or title.\"" }
+        ]
+      },
+      "8": {
+        title: "A Message for Someone Tired",
+        file: "8.mp3",
+        accent: "#ec4899", // Rose
+        captions: [
+          { time: 0,  text: "\"Take a deep breath. You've already survived 100% of your hardest days.\"" }
+        ]
+      },
+      "9": {
+        title: "Gratitude & Growth",
+        file: "9.mp3",
+        accent: "#22c55e", // Green
+        captions: [
+          { time: 0,  text: "\"Looking back, the detours shaped me more than the straight roads.\"" }
+        ]
+      }
+    };
+
+    // =========================================================================
+    // 2. CORE ELEMENTS & STATE
+    // =========================================================================
+    const video = document.getElementById("cam");
+    const player = document.getElementById("player");
+    const snapCanvas = document.getElementById("snap-canvas");
+    const snapCtx = snapCanvas.getContext("2d");
+
+    const eventHeader = document.getElementById("event-header");
+    const clockEl = document.getElementById("clock");
+    const callTimerEl = document.getElementById("call-timer");
+    const statusLabel = document.getElementById("status-label");
+    const statusMain = document.getElementById("status-main");
+    const captionWrap = document.getElementById("caption-wrap");
+    const captionText = document.getElementById("caption-text");
+    const visualizerEl = document.getElementById("visualizer");
+    const attractOverlay = document.getElementById("attract-overlay");
+    const countdownOverlay = document.getElementById("countdown-overlay");
+    const countdownNum = document.getElementById("countdown-num");
+    const flashOverlay = document.getElementById("flash-overlay");
+    const toastEl = document.getElementById("toast");
+    const startScreen = document.getElementById("start-screen");
+    const statsModal = document.getElementById("stats-modal");
+
+    eventHeader.textContent = `${CONFIG.eventName} // LIVE`;
+
+    let audioCtx = null;
+    let analyser = null;
+    let freqData = null;
+    let mediaSourceConnected = false;
+
+    let activeKey = null;
+    let lastMysteryKey = null;
+    let ringTimeout = null;
+    let activeRingNodes = [];
+    let callTimerInterval = null;
+    let callStartMs = 0;
+    let idleTimeout = null;
+    let attractRingInterval = null;
+    let isBooted = false;
+    let isCountingDown = false;
+    let resetConfirmPending = false;
+
+    // Build 18 equalizer bars
+    const BAR_COUNT = 18;
+    const eqBars = [];
+    for (let i = 0; i < BAR_COUNT; i++) {
+      const bar = document.createElement("div");
+      bar.className = "eq-bar";
+      visualizerEl.appendChild(bar);
+      eqBars.push(bar);
+    }
+
+    // =========================================================================
+    // 3. ANALYTICS (LOCAL STORAGE)
+    // =========================================================================
+    function loadStats() {
+      const empty = { totalCalls: 0, mysteryCalls: 0, snapshots: 0, lines: {} };
+      Object.keys(TESTIMONIES).forEach(k => empty.lines[k] = 0);
+      try {
+        const raw = localStorage.getItem(CONFIG.statsStorageKey);
+        if (!raw) return empty;
+        const parsed = JSON.parse(raw);
+        return {
+          totalCalls: parsed.totalCalls || 0,
+          mysteryCalls: parsed.mysteryCalls || 0,
+          snapshots: parsed.snapshots || 0,
+          lines: { ...empty.lines, ...(parsed.lines || {}) }
+        };
+      } catch {
+        return empty;
+      }
+    }
+
+    let stats = loadStats();
+
+    function saveStats() {
+      try {
+        localStorage.setItem(CONFIG.statsStorageKey, JSON.stringify(stats));
+      } catch {}
+    }
+
+    function renderStatsModal() {
+      document.getElementById("stat-total").textContent = stats.totalCalls;
+      document.getElementById("stat-mystery").textContent = stats.mysteryCalls;
+      document.getElementById("stat-snaps").textContent = stats.snapshots;
+
+      const rowsEl = document.getElementById("stat-rows");
+      rowsEl.innerHTML = "";
+      const keys = Object.keys(TESTIMONIES);
+      const maxCount = Math.max(1, ...keys.map(k => stats.lines[k] || 0));
+
+      keys.forEach(k => {
+        const count = stats.lines[k] || 0;
+        const pct = Math.round((count / maxCount) * 100);
+        const row = document.createElement("div");
+        row.className = "stat-row";
+        row.innerHTML = `
+          <strong>#${k}</strong>
+          <span>${TESTIMONIES[k].title}</span>
+          <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${pct}%; background:${TESTIMONIES[k].accent}"></div></div>
+          <span style="text-align:right">${count}</span>
+        `;
+        rowsEl.appendChild(row);
+      });
+    }
+
+    function toggleStatsModal(forceClose = false) {
+      const shouldOpen = forceClose ? false : !statsModal.classList.contains("open");
+      if (shouldOpen) {
+        resetConfirmPending = false;
+        document.getElementById("reset-stats").textContent = "RESET STATS";
+        renderStatsModal();
+        statsModal.classList.add("open");
+        clearAttractMode();
+      } else {
+        statsModal.classList.remove("open");
+        scheduleAttractMode();
+      }
+    }
+
+    // =========================================================================
+    // 4. MOOD COLOR, CLOCK, TOAST & CAMERA
+    // =========================================================================
+    function hexToRgba(hex, alpha) {
+      const clean = hex.replace("#", "");
+      const num = parseInt(clean, 16);
+      const r = (num >> 16) & 255;
+      const g = (num >> 8) & 255;
+      const b = num & 255;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function setMoodColor(hex) {
+      document.documentElement.style.setProperty("--accent", hex);
+      document.documentElement.style.setProperty("--accent-glow", hexToRgba(hex, 0.25));
+    }
+
+    function showToast(msg, duration = 2600) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(() => toastEl.classList.remove("show"), duration);
+    }
+
+    setInterval(() => {
+      clockEl.textContent = new Date().toLocaleTimeString("en-GB");
+    }, 1000);
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        video.srcObject = stream;
+      } catch {
+        statusLabel.textContent = "CAMERA BLOCKED";
+        statusMain.textContent = "Run via http://localhost:8000";
+      }
+    }
+
+    // =========================================================================
+    // 5. WEB AUDIO: DTMF BEEPS, TELEPHONE RING, SHUTTER & VISUALIZER
+    // =========================================================================
+    const DTMF = {
+      "1": [697, 1209], "2": [697, 1336], "3": [697, 1477],
+      "4": [770, 1209], "5": [770, 1336], "6": [770, 1477],
+      "7": [852, 1209], "8": [852, 1336], "9": [852, 1477],
+      "*": [941, 1209], "0": [941, 1336], "+": [941, 1477]
+    };
+
+    function initAudioEngine() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      if (!mediaSourceConnected) {
+        try {
+          const src = audioCtx.createMediaElementSource(player);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          freqData = new Uint8Array(analyser.frequencyBinCount);
+          src.connect(analyser);
+          analyser.connect(audioCtx.destination);
+          mediaSourceConnected = true;
+        } catch {
+          // Audio still plays cleanly even if analyser cannot attach
+        }
+      }
+    }
+
+    function playDTMF(symbol, duration = 0.11) {
+      if (!audioCtx) return;
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const [f1, f2] = DTMF[symbol] || [697, 1209];
+      const now = audioCtx.currentTime;
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      [f1, f2].forEach(freq => {
+        const osc = audioCtx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+        osc.connect(gain);
+        osc.start(now);
+        osc.stop(now + duration);
+      });
+      gain.connect(audioCtx.destination);
+    }
+
+    function stopRingSound() {
+      activeRingNodes.forEach(node => {
+        try { node.stop(); } catch {}
+      });
+      activeRingNodes = [];
+    }
+
+    function playTelephoneRing(durationSec = 1.2, volume = 0.09) {
+      if (!audioCtx) return;
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      stopRingSound();
+
+      const now = audioCtx.currentTime;
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.setValueAtTime(volume, now + durationSec - 0.05);
+      gain.gain.linearRampToValueAtTime(0.001, now + durationSec);
+      gain.connect(audioCtx.destination);
+
+      // Classic dual-tone North American/PH ringback (440Hz + 480Hz)
+      [440, 480].forEach(freq => {
+        const osc = audioCtx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+        osc.connect(gain);
+        osc.start(now);
+        osc.stop(now + durationSec);
+        activeRingNodes.push(osc);
+      });
+    }
+
+    function playShutterClick() {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const bufferSize = audioCtx.sampleRate * 0.08;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.28, now);
+      noise.connect(gain);
+      gain.connect(audioCtx.destination);
+      noise.start(now);
+    }
+
+    function animateVisualizer() {
+      requestAnimationFrame(animateVisualizer);
+      const isPlaying = !player.paused && !player.ended && activeKey !== null;
+
+      if (!isPlaying) {
+        visualizerEl.classList.remove("active");
+        eqBars.forEach(b => b.style.height = "6px");
+        return;
+      }
+
+      visualizerEl.classList.add("active");
+      let hasRealEnergy = false;
+
+      if (analyser && freqData) {
+        analyser.getByteFrequencyData(freqData);
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const val = freqData[i + 1] || 0;
+          if (val > 2) hasRealEnergy = true;
+          const h = Math.max(6, Math.round((val / 255) * 42));
+          eqBars[i].style.height = `${h}px`;
+        }
+      }
+
+      // Smooth fallback wave if analyser data isn't available
+      if (!hasRealEnergy) {
+        const t = performance.now() / 120;
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const wave = Math.abs(Math.sin(t + i * 0.65) * Math.cos(t * 0.7 - i * 0.3));
+          eqBars[i].style.height = `${Math.round(8 + wave * 32)}px`;
+        }
+      }
+    }
+    animateVisualizer();
+
+    // =========================================================================
+    // 6. CALL FLOW, TIMER & SYNCED CAPTIONS
+    // =========================================================================
+    function formatTimer(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(Math.floor(sec % 60)).padStart(2, "0");
+      return `${m}:${s}`;
+    }
+
+    function startCallTimer() {
+      clearInterval(callTimerInterval);
+      callStartMs = Date.now();
+      callTimerEl.textContent = "00:00";
+      callTimerEl.style.display = "inline";
+      callTimerInterval = setInterval(() => {
+        const elapsed = (Date.now() - callStartMs) / 1000;
+        callTimerEl.textContent = formatTimer(elapsed);
+      }, 250);
+    }
+
+    function stopCallTimer() {
+      clearInterval(callTimerInterval);
+      callTimerEl.style.display = "none";
+    }
+
+    function updateCaption(currentTime) {
+      const item = activeKey ? TESTIMONIES[activeKey] : null;
+      if (!item || !item.captions || item.captions.length === 0) {
+        captionWrap.classList.remove("visible");
+        return;
+      }
+
+      let currentText = "";
+      for (const cap of item.captions) {
+        if (currentTime >= cap.time) currentText = cap.text;
+      }
+
+      if (currentText) {
+        captionText.textContent = currentText;
+        captionWrap.classList.add("visible");
+      } else {
+        captionWrap.classList.remove("visible");
+      }
+    }
+
+    player.addEventListener("timeupdate", () => {
+      if (!player.paused) updateCaption(player.currentTime);
+    });
+
+    player.addEventListener("ended", () => {
+      hangUp(true);
+    });
+
+    function hangUp(endedNormally = false) {
+      clearTimeout(ringTimeout);
+      stopRingSound();
+      player.pause();
+      player.currentTime = 0;
+      activeKey = null;
+      stopCallTimer();
+      captionWrap.classList.remove("visible");
+      setMoodColor(CONFIG.defaultAccent);
+
+      statusLabel.textContent = endedNormally ? "CALL ENDED // THANK YOU FOR LISTENING" : "READY TO CONNECT";
+      statusMain.textContent = "PICK UP HANDSET & DIAL 1–9";
+      scheduleAttractMode();
+    }
+
+    function dialLine(key, isMystery = false) {
+      const item = TESTIMONIES[key];
+      if (!item) return;
+
+      clearAttractMode();
+      clearTimeout(ringTimeout);
+      stopRingSound();
+      player.pause();
+      player.currentTime = 0;
+      stopCallTimer();
+      captionWrap.classList.remove("visible");
+
+      activeKey = key;
+      setMoodColor(item.accent || CONFIG.defaultAccent);
+
+      // Update stats
+      stats.totalCalls += 1;
+      stats.lines[key] = (stats.lines[key] || 0) + 1;
+      if (isMystery) stats.mysteryCalls += 1;
+      saveStats();
+
+      statusLabel.textContent = isMystery ? `MYSTERY LINE // DIALING 0${key}...` : `DIALING LINE 0${key}...`;
+      statusMain.textContent = item.title;
+
+      playDTMF(isMystery ? "+" : key);
+
+      // Ring for 1.4s then play testimony
+      setTimeout(() => {
+        if (activeKey === key) playTelephoneRing((CONFIG.ringDurationMs - 180) / 1000, 0.08);
+      }, 150);
+
+      ringTimeout = setTimeout(() => {
+        if (activeKey !== key) return;
+        stopRingSound();
+        player.src = item.file;
+        statusLabel.textContent = `CONNECTED // LINE 0${key}`;
+        statusMain.textContent = item.title;
+
+        player.play().then(() => {
+          startCallTimer();
+          updateCaption(0);
+        }).catch(() => {
+          statusLabel.textContent = "AUDIO FILE MISSING";
+          statusMain.textContent = `Place "${item.file}" in PayphoneBooth folder`;
+          stopCallTimer();
+        });
+      }, CONFIG.ringDurationMs);
+    }
+
+    function dialMystery() {
+      const keys = Object.keys(TESTIMONIES);
+      if (keys.length === 0) return;
+      const pool = keys.length > 1 ? keys.filter(k => k !== lastMysteryKey) : keys;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      lastMysteryKey = pick;
+      dialLine(pick, true);
+    }
+
+    // =========================================================================
+    // 7. ATTRACT MODE ("INCOMING CALL")
+    // =========================================================================
+    function clearAttractMode() {
+      clearTimeout(idleTimeout);
+      clearInterval(attractRingInterval);
+      attractOverlay.classList.remove("active");
+    }
+
+    function scheduleAttractMode() {
+      clearAttractMode();
+      if (!isBooted || activeKey !== null || statsModal.classList.contains("open")) return;
+
+      idleTimeout = setTimeout(() => {
+        if (activeKey !== null || statsModal.classList.contains("open") || isCountingDown) return;
+        attractOverlay.classList.add("active");
+        if (CONFIG.attractRingInHandset) {
+          playTelephoneRing(0.8, 0.04);
+          attractRingInterval = setInterval(() => {
+            if (attractOverlay.classList.contains("active")) {
+              playTelephoneRing(0.8, 0.04);
+            }
+          }, 5000);
+        }
+      }, CONFIG.idleTimeoutSec * 1000);
+    }
+
+    // =========================================================================
+    // 8. RETRO CALLER SNAPSHOT (* OR ENTER)
+    // =========================================================================
+    function takeSnapshot() {
+      if (isCountingDown || !video.srcObject) return;
+      clearAttractMode();
+      isCountingDown = true;
+
+      let count = 3;
+      countdownNum.textContent = count;
+      countdownOverlay.style.display = "flex";
+      playDTMF("*", 0.08);
+
+      const step = setInterval(() => {
+        count -= 1;
+        if (count > 0) {
+          countdownNum.textContent = count;
+          playDTMF("*", 0.08);
+        } else {
+          clearInterval(step);
+          countdownOverlay.style.display = "none";
+          captureAndDownloadFrame();
+          isCountingDown = false;
+          if (activeKey === null) scheduleAttractMode();
+        }
+      }, 900);
+    }
+
+    function captureAndDownloadFrame() {
+      // Flash + shutter audio
+      playShutterClick();
+      flashOverlay.style.transition = "none";
+      flashOverlay.style.opacity = "0.95";
+      requestAnimationFrame(() => {
+        flashOverlay.style.transition = "opacity 0.45s ease-out";
+        flashOverlay.style.opacity = "0";
+      });
+
+      const cw = snapCanvas.width;
+      const ch = snapCanvas.height;
+      const vw = video.videoWidth || 1280;
+      const vh = video.videoHeight || 720;
+
+      // Cover-crop math so saved photo is never stretched
+      const scale = Math.max(cw / vw, ch / vh);
+      const dw = vw * scale;
+      const dh = vh * scale;
+      const dx = (cw - dw) / 2;
+      const dy = (ch - dh) / 2;
+
+      snapCtx.clearRect(0, 0, cw, ch);
+
+      // Draw mirrored camera frame
+      snapCtx.save();
+      snapCtx.translate(cw, 0);
+      snapCtx.scale(-1, 1);
+      snapCtx.drawImage(video, dx, dy, dw, dh);
+      snapCtx.restore();
+
+      // Subtle CRT scanlines
+      snapCtx.fillStyle = "rgba(0, 0, 0, 0.14)";
+      for (let y = 0; y < ch; y += 5) {
+        snapCtx.fillRect(0, y, cw, 2);
+      }
+
+      // Frame border & HUD stamp
+      const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || CONFIG.defaultAccent;
+      snapCtx.strokeStyle = accent;
+      snapCtx.lineWidth = 10;
+      snapCtx.strokeRect(18, 18, cw - 36, ch - 36);
+
+      // Bottom banner
+      snapCtx.fillStyle = "rgba(9, 9, 11, 0.78)";
+      snapCtx.fillRect(18, ch - 102, cw - 36, 84);
+
+      snapCtx.fillStyle = accent;
+      snapCtx.font = "bold 22px 'Courier New', monospace";
+      snapCtx.fillText(CONFIG.eventName, 44, ch - 64);
+
+      snapCtx.fillStyle = "#ffffff";
+      snapCtx.font = "bold 26px 'Courier New', monospace";
+      const lineText = activeKey ? `LISTENING TO LINE 0${activeKey}: ${TESTIMONIES[activeKey].title}` : "PAYPHONE BOOTH CALLER";
+      snapCtx.fillText(lineText, 44, ch - 32);
+
+      const now = new Date();
+      const stamp = now.toLocaleString("en-GB", { hour12: false });
+      snapCtx.fillStyle = "#d4d4d8";
+      snapCtx.font = "bold 20px 'Courier New', monospace";
+      snapCtx.textAlign = "right";
+      snapCtx.fillText(stamp, cw - 44, ch - 46);
+      snapCtx.textAlign = "left";
+
+      // Download PNG
+      const pad = n => String(n).padStart(2, "0");
+      const filename = `Payphone_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`;
+
+      const link = document.createElement("a");
+      link.download = filename;
+      link.href = snapCanvas.toDataURL("image/png");
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      stats.snapshots += 1;
+      saveStats();
+      showToast("SNAPSHOT SAVED!");
+    }
+
+    // =========================================================================
+    // 9. KEYBOARD & BUTTON LISTENERS (WORKS WITH NUMLOCK ON OR OFF)
+    // =========================================================================
+    function getDigit(e) {
+      if (e.key >= "0" && e.key <= "9") return e.key;
+      if (e.code && e.code.startsWith("Numpad") && e.code.length === 7 && e.code[6] >= "0" && e.code[6] <= "9") {
+        return e.code[6];
+      }
+      if (e.code && e.code.startsWith("Digit") && e.code.length === 6) {
+        return e.code[5];
+      }
+      return null;
+    }
+
+    startScreen.addEventListener("click", () => {
+      initAudioEngine();
+      startCamera();
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+      startScreen.style.display = "none";
+      isBooted = true;
+      scheduleAttractMode();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (!isBooted) return;
+
+      // Staff Stats shortcut: Shift + S
+      if (e.shiftKey && (e.key === "S" || e.key === "s")) {
+        e.preventDefault();
+        toggleStatsModal();
+        return;
+      }
+
+      if (statsModal.classList.contains("open")) {
+        if (e.key === "Escape") toggleStatsModal(true);
+        return;
+      }
+
+      const digit = getDigit(e);
+
+      if (digit && digit >= "1" && digit <= "9") {
+        e.preventDefault();
+        dialLine(digit, false);
+      } else if (digit === "0" || e.key === "Backspace" || e.key === "Escape" || e.code === "NumpadDecimal") {
+        e.preventDefault();
+        playDTMF("0");
+        hangUp(false);
+      } else if (e.key === "+" || e.code === "NumpadAdd") {
+        e.preventDefault();
+        dialMystery();
+      } else if (e.key === "*" || e.code === "NumpadMultiply" || e.key === "Enter" || e.code === "NumpadEnter") {
+        e.preventDefault();
+        takeSnapshot();
+      }
+    });
+
+    // Stats Modal Buttons
+    document.getElementById("close-stats").addEventListener("click", () => toggleStatsModal(true));
+
+    document.getElementById("copy-stats").addEventListener("click", () => {
+      const lines = ["Line,Title,Calls"];
+      Object.keys(TESTIMONIES).forEach(k => {
+        lines.push(`${k},"${TESTIMONIES[k].title}",${stats.lines[k] || 0}`);
+      });
+      lines.push(`TOTAL_CALLS,,${stats.totalCalls}`);
+      lines.push(`MYSTERY_DIALS,,${stats.mysteryCalls}`);
+      lines.push(`SNAPSHOTS,,${stats.snapshots}`);
+      navigator.clipboard?.writeText(lines.join("\n"))
+        .then(() => showToast("CSV COPIED TO CLIPBOARD"))
+        .catch(() => showToast("COPY FAILED — SCREENSHOT THIS WINDOW"));
+    });
+
+    document.getElementById("reset-stats").addEventListener("click", (e) => {
+      if (!resetConfirmPending) {
+        resetConfirmPending = true;
+        e.target.textContent = "CLICK AGAIN TO CONFIRM";
+        return;
+      }
+      localStorage.removeItem(CONFIG.statsStorageKey);
+      stats = loadStats();
+      saveStats();
+      renderStatsModal();
+      resetConfirmPending = false;
+      e.target.textContent = "RESET STATS";
+      showToast("STATS RESET TO ZERO");
+    });
+  </script>
+</body>
+</html>
